@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+projects/
+tribunal_audits/
+.locked_snapshot/
