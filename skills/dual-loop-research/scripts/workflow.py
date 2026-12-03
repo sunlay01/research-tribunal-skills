@@ -1,6 +1,8 @@
 """
 Domain-Agnostic Nested Dual-Loop Autonomous Research Engine (`dual-loop-research`).
+Includes automatic disk-checkpoint resume and transient TLS/API retry resilience.
 """
+import asyncio
 import json
 import subprocess
 import sys
@@ -9,8 +11,8 @@ from pathlib import Path
 CONCISE_GUARD = (
     "\n## 速度与精炼准则（软指引，切勿删空行内耗）\n"
     "- 保持代码与文档精炼清晰（建议代码 ~100-220 行、文档 <= 80 行），严禁浪费轮次专门压缩行数；\n"
-    "- 总工具调用尽量控制在 <= 5 轮以内，合并读写与测试命令，单次运行 < 30s；\n"
-    "- 调用 `finish` 时仅返回精炼要点（每条 <= 120 字），不在 JSON 内重复粘贴长篇全文。\n"
+    "- 总工具调用尽量控制在 <= 6 轮以内，合并读写与测试命令，单次运行 < 35s；\n"
+    "- 写完目标文件后立即调用 `finish` 返回精炼要点（每条 <= 120 字），不在 JSON 内重复粘贴长篇全文。\n"
 )
 
 
@@ -47,6 +49,83 @@ async def safe_call(coro_fn, fallback: dict) -> dict:
         return {"ok": True, "data": res}
     except Exception as exc:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "data": fallback}
+
+
+async def agent_resilient(
+    prompt: str,
+    *,
+    schema: dict,
+    role: str,
+    model: str,
+    disk_recover_fn=None,
+    max_retries: int = 2,
+) -> dict:
+    if disk_recover_fn is not None:
+        recovered = disk_recover_fn()
+        if recovered is not None:
+            log(f"[{role}] Resumed directly from verified on-disk checkpoint.")
+            return recovered
+
+    last_exc = None
+    for attempt in range(max_retries + 1):
+        try:
+            extra = (
+                ""
+                if attempt == 0
+                else f"\n\n[系统重试提示 第 {attempt} 次] 前次连接中断；若目标目录下部分文件已生成，请直接检查复用并尽快完成剩余文件后调用 `finish`。"
+            )
+            return await agent(prompt + extra, schema=schema, role=role, model=model)
+        except Exception as exc:
+            last_exc = exc
+            if disk_recover_fn is not None:
+                recovered = disk_recover_fn()
+                if recovered is not None:
+                    log(f"[{role}] Recovered valid disk artifacts after transient error ({exc}).")
+                    return recovered
+            if attempt < max_retries:
+                log(f"[{role}] Transient error ({exc}); retrying ({attempt + 1}/{max_retries})...")
+                await asyncio.sleep(4 * (attempt + 1))
+    raise last_exc
+
+
+def _try_recover_explorer(gate_script: Path, round_dir: Path) -> dict | None:
+    t_md = round_dir / "theory.md"
+    s_py = round_dir / "solver.py"
+    p_js = round_dir / "predictions_locked.json"
+    if not (t_md.exists() and t_md.stat().st_size > 50 and s_py.exists() and p_js.exists()):
+        return None
+    try:
+        lock_info = run_gate_cli(gate_script, "lock", str(round_dir))
+        if not lock_info.get("ok"):
+            return None
+        doc = json.loads(p_js.read_text(encoding="utf-8"))
+        assumps = [str(a.get("id", "")) for a in doc.get("assumptions", []) if isinstance(a, dict)]
+        return {
+            "hypothesis_summary": "Recovered from verified on-disk theory.md, solver.py, and predictions_locked.json",
+            "assumptions": assumps,
+            "self_aborted_nogo": False,
+        }
+    except Exception:
+        return None
+
+
+def _try_recover_experimenter(round_dir: Path) -> dict | None:
+    r_py = round_dir / "run_experiments.py"
+    e_js = round_dir / "empirical_raw.json"
+    if not (r_py.exists() and e_js.exists() and e_js.stat().st_size > 50):
+        return None
+    try:
+        doc = json.loads(e_js.read_text(encoding="utf-8"))
+        meas = doc.get("measurements", [])
+        if not isinstance(meas, list) or len(meas) == 0:
+            return None
+        return {
+            "num_tests": len(meas),
+            "fresh_holdouts_added": sum(1 for m in meas if isinstance(m, dict) and m.get("split") == "holdout"),
+            "summary": "Recovered from verified on-disk empirical_raw.json",
+        }
+    except Exception:
+        return None
 
 
 SCOUT_SCHEMA = {
@@ -136,11 +215,14 @@ async def execute_workflow(wf_args: dict) -> dict:
     goal = wf_args["goal"]
     mode = _resolve_mode(wf_args)
     heavy_model = "flash" if mode == "fast" else "inherit"
-    active_hypotheses = [wf_args["initial_hypothesis"]]
+    if isinstance(wf_args.get("initial_hypotheses"), list) and wf_args["initial_hypotheses"]:
+        active_hypotheses = [str(h) for h in wf_args["initial_hypotheses"] if str(h).strip()]
+    else:
+        active_hypotheses = [str(wf_args["initial_hypothesis"])]
     max_outer_epochs = int(wf_args.get("max_outer_epochs", 2))
     max_inner_steps = int(wf_args.get("max_inner_steps", 2))
     max_stale = int(wf_args.get("max_stale", 2))
-    need_scout = True
+    need_scout = not bool(wf_args.get("skip_initial_scout", False))
 
     async def run_fast_inner_loop(epoch_idx: int, branch_idx: int, hypothesis: str) -> dict:
         branch_dir = project_dir / "epochs" / f"epoch_{epoch_idx:02d}" / f"branch_{branch_idx}"
@@ -161,13 +243,14 @@ async def execute_workflow(wf_args: dict) -> dict:
                 f"- 输出目录：`{round_dir}`\n- 账本：`{findings_path}` | 墓地：`{graveyard_path}` | 文献：`{lit_path}`\n"
                 f"- 上轮探针反馈：\n{probe_feedback}\n"
                 f"注意：`solver.py` 必须暴露纯函数 `def predict(case: dict) -> float`（闸门将在空临时目录隔离子进程中批量复算）。"
-                f"写入 `{round_dir}/theory.md`、`{round_dir}/solver.py`、`{round_dir}/predictions_locked.json` 后调用 `finish`。"
+                f"写入 `{round_dir}/theory.md`、`{round_dir}/solver.py`、`{round_dir}/predictions_locked.json` 后立即调用 `finish`。"
             )
-            exp_out = await agent(
+            exp_out = await agent_resilient(
                 exp_prompt,
                 schema=EXPLORER_SCHEMA,
                 role=f"E{epoch_idx}.B{branch_idx}.S{step_idx} Explorer",
                 model=heavy_model,
+                disk_recover_fn=lambda rd=round_dir: _try_recover_explorer(gate_script, rd),
             )
             if exp_out["self_aborted_nogo"]:
                 return {"branch_idx": branch_idx, "exit_status": "STALLED", "exit_reason": "SELF_NOGO", "last_round_dir": str(round_dir)}
@@ -187,13 +270,14 @@ async def execute_workflow(wf_args: dict) -> dict:
                 f"契约要求：1) 新增盲测项在 `measurements` 中标记 `\"split\": \"holdout\"` 并附带传给 `predict(case)` 的参数字典 `\"case\": {{...}}`；"
                 f"2) 多随机种子测量建议同时记录原始样本数组 `\"samples\": [...]` 供零值守恒律标准误核验；"
                 f"3) `assumption_probes` 必须 100% 覆盖全部 `is_root: true` 假设；"
-                f"4) `trivial_baselines` 每项提供原始预测 `\"value\": float` 或完整映射 `\"values\": {{id: float}}`。写完后调用 `finish`。"
+                f"4) `trivial_baselines` 每项提供原始预测 `\"value\": float` 或完整映射 `\"values\": {{id: float}}`。写完后立即调用 `finish`。"
             )
-            await agent(
+            await agent_resilient(
                 emp_prompt,
                 schema=EXPERIMENTER_SCHEMA,
                 role=f"E{epoch_idx}.B{branch_idx}.S{step_idx} Experimenter",
                 model="flash",
+                disk_recover_fn=lambda rd=round_dir: _try_recover_experimenter(rd),
             )
 
             allow_retry = "1" if (step_idx == 0 and max_inner_steps > 1) else "0"
@@ -227,7 +311,7 @@ async def execute_workflow(wf_args: dict) -> dict:
     for epoch in range(max_outer_epochs):
         phase(f"Outer Epoch {epoch}: Scout & Fast Inner Loop")
         if need_scout:
-            scout_res = await agent(
+            scout_res = await agent_resilient(
                 f"{load_role(skill_root, 'prior_art_scout')}\n---\n目标：{goal}\n候选假说：{active_hypotheses}\n写入 `{lit_path}` 后 `finish`。",
                 schema=SCOUT_SCHEMA,
                 role=f"E{epoch} Scout",
@@ -257,7 +341,7 @@ async def execute_workflow(wf_args: dict) -> dict:
         wrapped_reviews = await parallel(
             seats,
             lambda cfg: safe_call(
-                lambda: agent(
+                lambda: agent_resilient(
                     f"{load_role(skill_root, cfg[0])}\n---\n总目标：{goal}\n账本目录：`{project_dir}`\n内环结果：\n{bundle_json}\n核查 `last_round_dir` 后 `finish`。",
                     schema=REVIEW_SCHEMA,
                     role=cfg[1],
@@ -270,7 +354,7 @@ async def execute_workflow(wf_args: dict) -> dict:
             return {"action": "ESCALATE", "ruling_summary": "Tribunal quorum (<2/3) failed.", "reviews": wrapped_reviews}
 
         reviews_payload = [r["data"] for r in wrapped_reviews]
-        decision = await agent(
+        decision = await agent_resilient(
             f"{load_role(skill_root, 'arbiter')}\n---\n总目标：{goal}\n项目目录：`{project_dir}`\n内环：{bundle_json}\n三审：{json.dumps(reviews_payload, ensure_ascii=False)}\n"
             f"更新 `{findings_path}` 与 `{graveyard_path}`，写简明 `{project_dir}/epochs/epoch_{epoch:02d}/arbiter_verdict.md`（<=60行）后 `finish`。",
             schema=ARBITER_SCHEMA,

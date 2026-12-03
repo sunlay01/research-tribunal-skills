@@ -44,6 +44,29 @@ def _check_solver_ast(solver_path: Path) -> tuple[bool, str]:
     return True, "OK"
 
 
+def _find_scientific_python() -> str:
+    candidates = []
+    for cand in (
+        os.environ.get("DUAL_LOOP_PYTHON", ""),
+        os.environ.get("MATH_GATE_PYTHON", ""),
+        str(Path.home() / "miniconda3/bin/python3"),
+        str(Path.home() / "anaconda3/bin/python3"),
+        shutil.which("python3") or "",
+        "/opt/homebrew/bin/python3",
+        sys.executable,
+    ):
+        if cand and Path(cand).exists() and cand not in candidates:
+            candidates.append(cand)
+    for py in candidates:
+        try:
+            chk = subprocess.run([py, "-c", "import numpy"], capture_output=True, timeout=5)
+            if chk.returncode == 0:
+                return py
+        except Exception:
+            continue
+    return shutil.which("python3") or sys.executable
+
+
 def run_solver_predict_batch(
     snap_solver: Path,
     cases_by_key: dict[str, dict[str, Any]],
@@ -56,7 +79,7 @@ def run_solver_predict_batch(
         "spec = importlib.util.spec_from_file_location('locked_solver', 's.py')\n"
         "mod = importlib.util.module_from_spec(spec)\n"
         "spec.loader.exec_module(mod)\n"
-        "cases = json.loads(Path_in := open('cases.json', encoding='utf-8').read())\n"
+        "cases = json.loads(open('cases.json', encoding='utf-8').read())\n"
         "out = {}\n"
         "for k, c in cases.items():\n"
         "    try:\n"
@@ -71,9 +94,11 @@ def run_solver_predict_batch(
         try:
             shutil.copyfile(snap_solver, cwd_path / "s.py")
             (cwd_path / "cases.json").write_text(json.dumps(cases_by_key), encoding="utf-8")
-            clean_env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": empty_cwd}
+            clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+            clean_env["HOME"] = empty_cwd
+            py_bin = _find_scientific_python()
             proc = subprocess.run(
-                [sys.executable, "-I", "-c", runner],
+                [py_bin, "-E", "-c", runner],
                 cwd=empty_cwd,
                 env=clean_env,
                 capture_output=True,
@@ -86,7 +111,11 @@ def run_solver_predict_batch(
                 k: (bool(v[0]), float(v[1]) if v[0] and v[1] is not None else float("nan"))
                 for k, v in parsed.items()
             }
-        except Exception:
+        except subprocess.CalledProcessError as exc:
+            sys.stderr.write(f"[gate.py] solver batch failed ({py_bin}): {exc.stderr[-500:]}\n")
+            return {k: (False, float("nan")) for k in cases_by_key}
+        except Exception as exc:
+            sys.stderr.write(f"[gate.py] solver batch error: {type(exc).__name__}: {exc}\n")
             return {k: (False, float("nan")) for k in cases_by_key}
 
 
