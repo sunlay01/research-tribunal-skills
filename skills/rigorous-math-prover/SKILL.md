@@ -40,8 +40,8 @@ Prevents hand-waved proof steps, vacuous/empty-set premises, boundary singularit
 ## How to Run
 
 Call `run_workflow` with:
-- `ScriptPath`: `/Users/sunlay/.gemini/config/skills/rigorous-math-prover/scripts/prove_workflow.py`
-- `Cwd`: `/Users/sunlay/.gemini/config/skills/rigorous-math-prover`
+- `ScriptPath`: `<SKILL_DIR>/scripts/prove_workflow.py`
+- `Cwd`: `<SKILL_DIR>`
 - `Description`: `"Run Rigorous Math Prover & Counterexample Gate"`
 - `Args`:
   ```json
