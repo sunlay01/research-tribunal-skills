@@ -26,9 +26,10 @@ Runs an anti-sycophancy, double-blind 0-to-1 scientific discovery workflow via `
 ## Main-Agent Dispatcher Rules (管家严格脱敏守则)
 
 1. **Zero-Context Neutral Framing**: Frame `goal` and `initial_hypothesis` as neutral falsifiable scientific questions where `NO-GO` and `GO` earn equal credit. Never inject user wishful thinking.
-2. **Mode Selection**:
-   - `"mode": "fast"` (all seats on `flash`, ~8–12 min per outer epoch): Rapid exploratory prototyping.
-   - `"mode": "full"` (`inherit` on Explorer, Red Critic, and Arbiter + `flash` on Scout, Experimenter, Blue, and Occam): Deep mathematical/algorithmic derivation.
+2. **Mode Selection & Calibrated Timing (严禁虚报偏短耗时！)**:
+   - `"mode": "fast"` (all seats on `flash`, **实测约 10–20 min / outer epoch**): Rapid exploratory prototyping.
+   - `"mode": "full"` (`inherit` on Explorer, Red Critic, and Arbiter + `flash` on Scout, Experimenter, Blue, and Occam; **实测约 25–45+ min / outer epoch**; 若触发 `FORK_PIVOT` 双分支可能更久): Deep mathematical/algorithmic derivation.
+   - **播报红线**：嵌套双循环会叠加多轮 LLM 思考与实验往返，启动前必须按 `max_outer_epochs × 上述单轮实测区间` 如实告知用户，严禁拍脑袋低估耗时。
 3. **Transparent Reporting**: Present `findings.md`, `graveyard.md`, and `arbiter_verdict.md` without sugarcoating.
 
 ## How to Run

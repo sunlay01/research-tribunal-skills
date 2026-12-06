@@ -1,0 +1,41 @@
+{
+  "meta": {
+    "domain": "<domain_key>",
+    "description": "Template Lorebook for a research domain. Copy and rename to <domain_key>.json.",
+    "last_verified": ""
+  },
+  "entries": [
+    {
+      "id": "<domain_key>_core_legitimacy",
+      "title": "本领域正当的方法论局限（蓝灯常驻）",
+      "content": "说明本领域由于数学可解性或实验条件限制而普遍接受的做法（禁止误杀），同时写明在该局限下仍不可妥协的硬标准（禁止放水）。",
+      "book": "domain:<domain_key>",
+      "trigger": "constant",
+      "keys": [],
+      "secondary_keys": [],
+      "selective_logic": "AND_ANY",
+      "priority": 95,
+      "visibility": "all_reviewers",
+      "status": "draft_unverified",
+      "last_verified": "",
+      "citations": [],
+      "enabled": true
+    },
+    {
+      "id": "<domain_key>_subtopic_trap",
+      "title": "细分主题/概念包装雷区（绿灯按需触发）",
+      "content": "当稿件出现特定关键词时激活，提示审稿人核查经典撞车或该子方向常见的概念包装套路。",
+      "book": "domain:<domain_key>",
+      "trigger": "keyword",
+      "keys": ["keyword_1", "re:regex_pattern"],
+      "secondary_keys": [],
+      "selective_logic": "AND_ANY",
+      "priority": 75,
+      "visibility": "all_reviewers",
+      "status": "draft_unverified",
+      "last_verified": "",
+      "citations": [],
+      "enabled": true
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "meta": {
+    "name": "global_core_rules",
+    "description": "Cross-domain anti-packaging and scientific rigor axioms (Global Lorebook)."
+  },
+  "entries": [
+    {
+      "id": "global_anti_packaging_axiom",
+      "title": "全局反概念包装铁律",
+      "content": "严禁通过换用宏大叙事（如将常规消融/启发式包装为“机理科学/新范式/统一理论”）来规避实证或理论硬门槛。叙事调整只有在现有未改动的硬资产已独立达到目标范式标准时才属合法止血。",
+      "book": "global",
+      "trigger": "constant",
+      "keys": [],
+      "secondary_keys": [],
+      "selective_logic": "AND_ANY",
+      "priority": 100,
+      "visibility": "all_reviewers",
+      "status": "verified",
+      "last_verified": "2026-12-05",
+      "citations": [],
+      "enabled": true
+    },
+    {
+      "id": "global_toy_model_scope_guard",
+      "title": "简化模型与真实宣称对齐护栏",
+      "content": "采用 toy model、线性模型或合成数据证明性质时，正文标题、摘要与结论必须精确限定在对应假设与模型范围内；若在简化模型上证明却宣称解决通用大模型/真实复杂任务，按过度宣称判入 Kill List。",
+      "book": "global",
+      "trigger": "keyword",
+      "keys": ["toy model", "synthetic", "linear model", "gaussian", "scm", "简化模型", "合成数据"],
+      "secondary_keys": [],
+      "selective_logic": "AND_ANY",
+      "priority": 85,
+      "visibility": "all_reviewers",
+      "status": "verified",
+      "last_verified": "2026-12-05",
+      "citations": [],
+      "enabled": true
+    }
+  ]
+}

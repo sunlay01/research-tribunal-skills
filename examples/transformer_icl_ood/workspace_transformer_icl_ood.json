@@ -1,0 +1,141 @@
+{
+  "id": "transformer_icl_ood",
+  "title": "Transformer ICL 虚假关联与 OOD 隐式算子",
+  "domain": "transformer_icl_ood",
+  "conversation_label": "OOD transformer",
+  "target_dir": "",
+  "target_venue": "ICML / NeurIPS / ICLR 理论与机制赛道",
+  "author_goal": "博士论文长期主线；单卡 RTX 5090（32GB）；用 2–12 层小/中型 Transformer（1M–100M）做统一算子形式化与可控相图，收尾在开源 7B LLM 上做零训练/轻量推理验证；必须打在 Transformer 独有机制（KV Cache 隐式算子、Attention 路由、残差流写入），严禁把 MLP 实验简单平移套皮。",
+  "project_key": "transformer_icl_ood",
+  "updated_at": "2026-12-06 11:24:00",
+  "pipeline": {
+    "id": "ws_transformer_icl_ood",
+    "name": "Transformer ICL OOD 双循环探索与盲审",
+    "description": "先验查重与世界书核验 → 内环假设推导与受控短实验证伪（最多 3 轮）→ 外环三方并行仲裁 → 大法官与资深主席去留拍板。",
+    "default_focus": "探究 Transformer 在 In-Context Learning（ICL）面对上下文虚假关联与多环境分布偏移时，前向 Attention / KV Cache 隐式算子 ΔW_ICL 是锁死捷径（隐式 ERM）还是能涌现隐式去偏/不变算子，结合上下文反事实与隐式权重反演 ∇_{x_q} ŷ_q 刻画相变与可干预边界。",
+    "stages": [
+      {
+        "id": "bootstrap_scout",
+        "name": "阶段 1：先验查重与领域/刊物核验",
+        "mode": "serial",
+        "max_iterations": 1,
+        "exit_on": [
+          "PASS"
+        ],
+        "enabled": true,
+        "agents": [
+          {
+            "id": "scout_1",
+            "role": "先验文献与刊物核查官",
+            "model": "flash",
+            "visibility": "scout_and_chair",
+            "prompt_file": "~/.gemini/config/skills/research-tribunal-audit/references/prior_art_scout.md",
+            "prompt": "重点排查 2023–2026 年 Linear/Softmax Attention 隐式优化、Looped Transformer、ICL 协变量偏移与虚假关联、Induction/FV Heads 相关撞车边界，并核验 transformer_icl_ood 领域世界书。",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "inner_falsification",
+        "name": "阶段 2：快内环算子推导与短实验证伪",
+        "mode": "loop",
+        "max_iterations": 3,
+        "exit_on": [
+          "CONVERGED",
+          "PASS",
+          "STOP"
+        ],
+        "enabled": true,
+        "agents": [
+          {
+            "id": "explorer_1",
+            "role": "假设推导探索者",
+            "model": "inherit",
+            "visibility": "all_reviewers",
+            "prompt_file": "~/.gemini/config/skills/dual-loop-research/references/explorer.md",
+            "prompt": "聚焦 KV Cache 隐式算子 ΔW_ICL、Softmax 核/能量算子与残差流多义叠加；提出零自由拟合参数的定量可证伪预测，避免停留在仅限线性注意力的存在性构造。",
+            "enabled": true
+          },
+          {
+            "id": "experimenter_1",
+            "role": "盲测短实验执行者",
+            "model": "flash",
+            "visibility": "all_reviewers",
+            "prompt_file": "~/.gemini/config/skills/dual-loop-research/references/blind_experimenter.md",
+            "prompt": "在受控合成 ICL 任务（已知核心子空间 U_c 与虚假子空间 U_s）上用上下文反事实（Context Counterfactuals）与隐式权重反演 w_eff = ∇_{x_q} ŷ_q 执行快速证伪实验，并加入严格负对照与网格外 holdout。",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "outer_tribunal",
+        "name": "阶段 3：外环三方并行盲审",
+        "mode": "parallel",
+        "max_iterations": 1,
+        "exit_on": [
+          "PASS"
+        ],
+        "enabled": true,
+        "agents": [
+          {
+            "id": "red_critic_1",
+            "role": "红方敌对审计员",
+            "model": "flash",
+            "visibility": "all_reviewers",
+            "prompt_file": "~/.gemini/config/skills/research-tribunal-audit/references/critic.md",
+            "prompt": "",
+            "enabled": true
+          },
+          {
+            "id": "blue_advocate_1",
+            "role": "蓝方钢人辩护员",
+            "model": "flash",
+            "visibility": "all_reviewers",
+            "prompt_file": "~/.gemini/config/skills/research-tribunal-audit/references/advocate.md",
+            "prompt": "",
+            "enabled": true
+          },
+          {
+            "id": "occam_razor_1",
+            "role": "奥卡姆剃刀守门官",
+            "model": "flash",
+            "visibility": "all_reviewers",
+            "prompt_file": "~/.gemini/config/skills/research-tribunal-audit/references/occam_razor.md",
+            "prompt": "",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "ruling_and_go_stop",
+        "name": "阶段 4：大法官裁决与资深主席去留拍板",
+        "mode": "serial",
+        "max_iterations": 1,
+        "exit_on": [
+          "PASS"
+        ],
+        "enabled": true,
+        "agents": [
+          {
+            "id": "arbiter_1",
+            "role": "终审事实大法官",
+            "model": "inherit",
+            "visibility": "scout_and_chair",
+            "prompt_file": "~/.gemini/config/skills/research-tribunal-audit/references/arbiter.md",
+            "prompt": "",
+            "enabled": true
+          },
+          {
+            "id": "senior_chair_1",
+            "role": "资深主席与去留决策官",
+            "model": "inherit",
+            "visibility": "chair_only",
+            "prompt_file": "~/.gemini/config/skills/research-tribunal-audit/references/go_stop_strategist.md",
+            "prompt": "",
+            "enabled": true
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "loop-studio",
+  "displayName": "循环控制台",
+  "version": "1.0.0",
+  "description": "Visual multi-agent loop orchestrator and Research Lorebook memory console: compose serial/parallel/loop agent pipelines, edit domain & venue lorebooks, and run blueprints via run_workflow.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open the Loop Studio console to configure my agent pipeline",
+    "Run my saved Loop Studio pipeline blueprint on a target directory",
+    "Inspect or edit my Research Lorebook domain and venue entries in Loop Studio"
+  ]
+}

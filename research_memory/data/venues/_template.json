@@ -1,0 +1,25 @@
+{
+  "meta": {
+    "venue": "<venue_key>",
+    "description": "Template Lorebook for a target venue/conference (auto-populated by Scout on cold start).",
+    "last_verified": ""
+  },
+  "entries": [
+    {
+      "id": "<venue_key>_core_bar",
+      "title": "目标刊物核心录用标准与风格偏好",
+      "content": "由 Scout 检索该刊物同方向近 2-3 年接收论文后填充：核心看重维度、典型证据门槛与高频拒稿雷区。",
+      "book": "venue:<venue_key>",
+      "trigger": "constant",
+      "keys": [],
+      "secondary_keys": [],
+      "selective_logic": "AND_ANY",
+      "priority": 80,
+      "visibility": "scout_and_chair",
+      "status": "draft_unverified",
+      "last_verified": "",
+      "citations": [],
+      "enabled": true
+    }
+  ]
+}

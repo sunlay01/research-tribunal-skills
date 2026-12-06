@@ -1,6 +1,8 @@
 __pycache__/
 *.py[cod]
 .DS_Store
+node_modules/
 projects/
 tribunal_audits/
 .locked_snapshot/
+research_memory/data/projects/*.json

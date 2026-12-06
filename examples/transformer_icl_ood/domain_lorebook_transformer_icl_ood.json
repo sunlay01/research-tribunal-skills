@@ -1,0 +1,104 @@
+{
+  "meta": {
+    "domain": "transformer_icl_ood",
+    "description": "Transformer In-Context Learning (ICL) 虚假关联与 OOD 隐式算子领域世界书（由 OOD transformer 对话初始化，待首次 Scout 检索文献核验）。",
+    "last_verified": ""
+  },
+  "entries": [
+    {
+      "id": "ticl_fruitfly_model_legitimacy",
+      "title": "2–12 层小 Transformer 果蝇模型与受控 ICL 实验台的正当性（禁止误杀）",
+      "content": "在 Transformer ICL 机理与 OOD 理论赛道（ICML/NeurIPS/ICLR），使用 2–12 层小/中型 Transformer（1M–100M 参数）在受控合成任务（如已知核心/虚假子空间 U_c, U_s 的向量 ICL）上画相图并做算子推导是领域通行标准范式，收尾辅以开源 7B LLM 轻量验证即可。严禁仅因“模型小/合成数据”误杀；但硬标准是结论必须打在 Transformer 独有机制（Self-Attention 路由、KV Cache 隐式算子、残差流写入）上，严禁把 MLP 结论换壳平移。",
+      "book": "domain:transformer_icl_ood",
+      "trigger": "constant",
+      "keys": [],
+      "secondary_keys": [],
+      "selective_logic": "AND_ANY",
+      "priority": 95,
+      "visibility": "all_reviewers",
+      "status": "draft_unverified",
+      "last_verified": "",
+      "citations": [],
+      "enabled": true
+    },
+    {
+      "id": "ticl_linear_vs_softmax_gap",
+      "title": "Linear Attention 隐式 GD 撞车与 Softmax 非线性鸿沟警戒",
+      "content": "单层/多层线性注意力等价于 Preconditioned GD / Ridge 回归及协变量偏移失效已被 von Oswald et al.、Ahn et al.、Zhang et al. (JMLR 2024) 及 2025–2026 RMT 渐近工作大量覆盖。若仅在线性注意力下重证已知结论属高撞车风险；若声称解释真实 Transformer，必须直面 Softmax（核/自适应局部回归）、LayerNorm 与非线性 MLP 带来的本质差异。",
+      "book": "domain:transformer_icl_ood",
+      "trigger": "keyword",
+      "keys": [
+        "linear attention",
+        "implicit gd",
+        "preconditioned",
+        "softmax",
+        "kernel",
+        "线性注意力",
+        "隐式梯度"
+      ],
+      "secondary_keys": [],
+      "selective_logic": "AND_ANY",
+      "priority": 82,
+      "visibility": "all_reviewers",
+      "status": "draft_unverified",
+      "last_verified": "",
+      "citations": [
+        "Zhang et al. (JMLR 2024)",
+        "von Oswald et al. (2023)",
+        "Ahn et al. (2023)"
+      ],
+      "enabled": true
+    },
+    {
+      "id": "ticl_expressivity_vs_dynamics",
+      "title": "存在性构造 ≠ SGD/Adam 训练动力学收敛",
+      "content": "仅构造一组人工权重证明 Transformer“存在”某种去偏或隐式 IRM 算子，不等于 SGD/Adam 在真实预训练数据上会收敛到该解。审稿与探索均须严格区分表达能力（Expressivity）与训练动力学收敛（Optimization Dynamics）。",
+      "book": "domain:transformer_icl_ood",
+      "trigger": "keyword",
+      "keys": [
+        "expressiv",
+        "construct",
+        "sgd",
+        "adam",
+        "convergence",
+        "存在性",
+        "表达能力",
+        "训练动力学"
+      ],
+      "secondary_keys": [],
+      "selective_logic": "AND_ANY",
+      "priority": 80,
+      "visibility": "all_reviewers",
+      "status": "draft_unverified",
+      "last_verified": "",
+      "citations": [],
+      "enabled": true
+    },
+    {
+      "id": "ticl_counterfactual_and_weff_diagnostics",
+      "title": "ICL 机理诊断规范：上下文反事实与隐式权重反演",
+      "content": "在受控 ICL 设定下，固定权重仅替换 Prompt 环境相关性的“上下文反事实（Context Counterfactuals）”以及对查询输入求梯度反演局部等效权重 w_eff(Prompt) = ∇_{x_q} ŷ_q 是干净有效的因果诊断手段；但须明确区分任务检索（Task Retrieval）与真正上下文学习（Task Learning）两种机制，避免混淆。",
+      "book": "domain:transformer_icl_ood",
+      "trigger": "keyword",
+      "keys": [
+        "counterfactual",
+        "kv cache",
+        "induction head",
+        "function vector",
+        "fv head",
+        "反事实",
+        "隐式权重"
+      ],
+      "secondary_keys": [],
+      "selective_logic": "AND_ANY",
+      "priority": 75,
+      "visibility": "all_reviewers",
+      "status": "draft_unverified",
+      "last_verified": "",
+      "citations": [
+        "Yin & Steinhardt (ICML 2025, arXiv:2502.14010)"
+      ],
+      "enabled": true
+    }
+  ]
+}
