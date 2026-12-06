@@ -27,26 +27,14 @@
       "content": "单层/多层线性注意力等价于 Preconditioned GD / Ridge 回归及协变量偏移失效已被 von Oswald et al.、Ahn et al.、Zhang et al. (JMLR 2024) 及 2025–2026 RMT 渐近工作大量覆盖。若仅在线性注意力下重证已知结论属高撞车风险；若声称解释真实 Transformer，必须直面 Softmax（核/自适应局部回归）、LayerNorm 与非线性 MLP 带来的本质差异。",
       "book": "domain:transformer_icl_ood",
       "trigger": "keyword",
-      "keys": [
-        "linear attention",
-        "implicit gd",
-        "preconditioned",
-        "softmax",
-        "kernel",
-        "线性注意力",
-        "隐式梯度"
-      ],
+      "keys": ["linear attention", "implicit gd", "preconditioned", "softmax", "kernel", "线性注意力", "隐式梯度"],
       "secondary_keys": [],
       "selective_logic": "AND_ANY",
       "priority": 82,
       "visibility": "all_reviewers",
       "status": "draft_unverified",
       "last_verified": "",
-      "citations": [
-        "Zhang et al. (JMLR 2024)",
-        "von Oswald et al. (2023)",
-        "Ahn et al. (2023)"
-      ],
+      "citations": ["Zhang et al. (JMLR 2024)", "von Oswald et al. (2023)", "Ahn et al. (2023)"],
       "enabled": true
     },
     {
@@ -55,16 +43,7 @@
       "content": "仅构造一组人工权重证明 Transformer“存在”某种去偏或隐式 IRM 算子，不等于 SGD/Adam 在真实预训练数据上会收敛到该解。审稿与探索均须严格区分表达能力（Expressivity）与训练动力学收敛（Optimization Dynamics）。",
       "book": "domain:transformer_icl_ood",
       "trigger": "keyword",
-      "keys": [
-        "expressiv",
-        "construct",
-        "sgd",
-        "adam",
-        "convergence",
-        "存在性",
-        "表达能力",
-        "训练动力学"
-      ],
+      "keys": ["expressiv", "construct", "sgd", "adam", "convergence", "存在性", "表达能力", "训练动力学"],
       "secondary_keys": [],
       "selective_logic": "AND_ANY",
       "priority": 80,
@@ -80,24 +59,14 @@
       "content": "在受控 ICL 设定下，固定权重仅替换 Prompt 环境相关性的“上下文反事实（Context Counterfactuals）”以及对查询输入求梯度反演局部等效权重 w_eff(Prompt) = ∇_{x_q} ŷ_q 是干净有效的因果诊断手段；但须明确区分任务检索（Task Retrieval）与真正上下文学习（Task Learning）两种机制，避免混淆。",
       "book": "domain:transformer_icl_ood",
       "trigger": "keyword",
-      "keys": [
-        "counterfactual",
-        "kv cache",
-        "induction head",
-        "function vector",
-        "fv head",
-        "反事实",
-        "隐式权重"
-      ],
+      "keys": ["counterfactual", "kv cache", "induction head", "function vector", "fv head", "反事实", "隐式权重"],
       "secondary_keys": [],
       "selective_logic": "AND_ANY",
       "priority": 75,
       "visibility": "all_reviewers",
       "status": "draft_unverified",
       "last_verified": "",
-      "citations": [
-        "Yin & Steinhardt (ICML 2025, arXiv:2502.14010)"
-      ],
+      "citations": ["Yin & Steinhardt (ICML 2025, arXiv:2502.14010)"],
       "enabled": true
     }
   ]
