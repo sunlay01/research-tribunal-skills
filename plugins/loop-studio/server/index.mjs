@@ -38,16 +38,40 @@ const DATA_DIR = path.resolve(
 );
 const PIPELINES_DIR = path.join(DATA_DIR, "pipelines");
 const WORKSPACES_DIR = path.join(DATA_DIR, "workspaces");
+const AGENTS_DIR = path.join(DATA_DIR, "agents");
+const GLOBAL_AGENTS_FILE = path.join(AGENTS_DIR, "global.json");
 const MEMORY_ROOT = path.resolve(
   parseArg("--memory-dir", path.join(os.homedir(), ".gemini", "config", "research_memory"))
 );
 const MEMORY_DATA_DIR = path.join(MEMORY_ROOT, "data");
 
+function hydratePresetPrompt(preset) {
+  let promptText = String(preset.prompt || "").trim();
+  if (!promptText && preset.prompt_file && fs.existsSync(preset.prompt_file)) {
+    try {
+      promptText = fs.readFileSync(preset.prompt_file, "utf-8").trim();
+    } catch {
+      // ignore read failure
+    }
+  }
+  return {
+    ...preset,
+    scope: "global",
+    prompt: promptText,
+  };
+}
+
 function ensureDirs() {
   fs.mkdirSync(PIPELINES_DIR, { recursive: true });
   fs.mkdirSync(WORKSPACES_DIR, { recursive: true });
+  fs.mkdirSync(AGENTS_DIR, { recursive: true });
   for (const sub of ["global", "domains", "venues", "projects"]) {
     fs.mkdirSync(path.join(MEMORY_DATA_DIR, sub), { recursive: true });
+  }
+  // Seed editable Global Default Agents once
+  if (!fs.existsSync(GLOBAL_AGENTS_FILE)) {
+    const hydrated = AGENT_PRESETS.map(hydratePresetPrompt);
+    fs.writeFileSync(GLOBAL_AGENTS_FILE, JSON.stringify(hydrated, null, 2) + "\n", "utf-8");
   }
   // Seed starter blueprint templates once if pipelines_dir is empty
   const existing = fs.readdirSync(PIPELINES_DIR).filter((f) => f.endsWith(".json"));
@@ -60,6 +84,13 @@ function ensureDirs() {
       );
     }
   }
+}
+
+function loadGlobalAgents() {
+  ensureDirs();
+  const data = readJsonSafe(GLOBAL_AGENTS_FILE);
+  if (Array.isArray(data) && data.length > 0) return data;
+  return AGENT_PRESETS.map(hydratePresetPrompt);
 }
 
 function slug(raw) {
@@ -156,12 +187,13 @@ function getFullState() {
   return {
     workspaces: loadWorkspaces(),
     pipelines: loadPipelines(),
-    agent_presets: AGENT_PRESETS,
+    agent_presets: loadGlobalAgents(),
     lorebooks: loadLorebooks(),
     projects: loadProjects(),
     paths: {
       workspaces_dir: WORKSPACES_DIR,
       pipelines_dir: PIPELINES_DIR,
+      global_agents_file: GLOBAL_AGENTS_FILE,
       memory_root: MEMORY_ROOT,
       dynamic_workflow: DYNAMIC_WORKFLOW_PATH,
     },
@@ -437,6 +469,54 @@ server.registerTool(
     return {
       content: [{ type: "text", text: `Deleted workspace ${safeId}` }],
       structuredContent: { ok: true, deleted_id: safeId },
+    };
+  }
+);
+
+server.registerTool(
+  "studio_save_global_agents",
+  {
+    title: "Save Global Default Agents",
+    description: "Persist editable global default agent templates and prompts to ${PLUGIN_DATA}/agents/global.json.",
+    inputSchema: {
+      agents: z.array(z.record(z.any())),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async ({ agents }) => {
+    ensureDirs();
+    const cleaned = agents.map((a, idx) => ({
+      id: slug(a.id || a.role || `agent_${idx + 1}`),
+      role: String(a.role || "未命名角色").trim(),
+      model: String(a.model || "flash").trim(),
+      visibility: String(a.visibility || "all_reviewers").trim(),
+      prompt_file: String(a.prompt_file || "").trim(),
+      prompt: String(a.prompt || ""),
+      scope: "global",
+    }));
+    fs.writeFileSync(GLOBAL_AGENTS_FILE, JSON.stringify(cleaned, null, 2) + "\n", "utf-8");
+    return {
+      content: [{ type: "text", text: `Saved ${cleaned.length} global agents` }],
+      structuredContent: { ok: true, count: cleaned.length, file: GLOBAL_AGENTS_FILE },
+    };
+  }
+);
+
+server.registerTool(
+  "studio_reset_global_agents",
+  {
+    title: "Reset Global Default Agents",
+    description: "Restore built-in global default agents.",
+    inputSchema: {},
+    _meta: APP_ONLY_META,
+  },
+  async () => {
+    ensureDirs();
+    const hydrated = AGENT_PRESETS.map(hydratePresetPrompt);
+    fs.writeFileSync(GLOBAL_AGENTS_FILE, JSON.stringify(hydrated, null, 2) + "\n", "utf-8");
+    return {
+      content: [{ type: "text", text: `Reset ${hydrated.length} global agents` }],
+      structuredContent: { ok: true, count: hydrated.length },
     };
   }
 );

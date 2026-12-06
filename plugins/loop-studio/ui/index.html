@@ -177,8 +177,23 @@
       display: flex; flex-direction: column; gap: 10px;
       transition: border-color 0.15s, box-shadow 0.15s;
     }
-    .stage-box.mode-parallel { border-color: rgba(56, 189, 248, 0.45); background: color-mix(in srgb, #38bdf8 5%, var(--bg-1)); }
+    .stage-box.mode-parallel { border-color: rgba(56, 189, 248, 0.5); background: color-mix(in srgb, #38bdf8 5%, var(--bg-1)); }
     .stage-box.mode-loop { border-color: rgba(167, 139, 250, 0.55); background: color-mix(in srgb, #8b5cf6 6%, var(--bg-1)); }
+    .stage-box.mode-both { border-color: rgba(192, 132, 252, 0.7); background: linear-gradient(135deg, color-mix(in srgb, #38bdf8 6%, var(--bg-1)), color-mix(in srgb, #8b5cf6 8%, var(--bg-1))); }
+    .toggle-pill {
+      padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+      border: 1px solid var(--bd-1); background: var(--bg-0); color: var(--txt-3);
+      cursor: pointer; transition: all 0.14s;
+    }
+    .toggle-pill:hover { border-color: var(--accent); color: var(--txt-1); }
+    .toggle-pill.on-parallel { background: rgba(56, 189, 248, 0.18); color: #38bdf8; border-color: rgba(56, 189, 248, 0.5); }
+    .toggle-pill.on-loop { background: rgba(167, 139, 250, 0.2); color: #a78bfa; border-color: rgba(167, 139, 250, 0.55); }
+    .add-unit-btn {
+      width: 100%; justify-content: center; border-style: dashed;
+      background: color-mix(in srgb, var(--bg-0) 65%, transparent); color: var(--txt-2);
+      padding: 6px 10px; font-size: 11.5px; border-radius: 10px;
+    }
+    .add-unit-btn:hover { border-color: var(--accent); color: var(--txt-1); background: var(--bg-0); }
     .stage-box.selected { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
     .stage-box.disabled { opacity: 0.45; }
     .stage-head {
@@ -263,6 +278,7 @@
       </div>
       <div class="tabs hidden" id="detail-tabs">
         <button class="tab-btn active" id="tab-pipelines">流程图编排</button>
+        <button class="tab-btn" id="tab-agents">智能体库</button>
         <button class="tab-btn" id="tab-lorebooks">世界书记忆</button>
         <button class="tab-btn" id="tab-history">演进记录</button>
       </div>

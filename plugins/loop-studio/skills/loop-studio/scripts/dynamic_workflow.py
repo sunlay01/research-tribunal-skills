@@ -115,8 +115,11 @@ async def run_pipeline(wf_args: dict) -> dict:
     for s_idx, stage in enumerate(stages, start=1):
         s_id = str(stage.get("id") or f"stage_{s_idx}")
         s_name = str(stage.get("name") or s_id)
-        s_mode = str(stage.get("mode", "serial")).strip().lower()
-        max_iters = max(1, int(stage.get("max_iterations", 1))) if s_mode == "loop" else 1
+        legacy_mode = str(stage.get("mode", "serial")).strip().lower()
+        is_parallel = bool(stage["is_parallel"]) if "is_parallel" in stage else (legacy_mode == "parallel")
+        is_loop = bool(stage["is_loop"]) if "is_loop" in stage else (legacy_mode == "loop")
+        s_mode = ("parallel+loop" if is_parallel and is_loop else "parallel" if is_parallel else "loop" if is_loop else "serial")
+        max_iters = max(1, int(stage.get("max_iterations", 1))) if is_loop else 1
         exit_on = {str(x).upper() for x in (stage.get("exit_on") or ["CONVERGED", "STOP", "PASS"])}
         agents_cfg = [a for a in stage.get("agents", []) if a.get("enabled", True)]
         if not agents_cfg:
@@ -124,7 +127,7 @@ async def run_pipeline(wf_args: dict) -> dict:
 
         stage_out_recs = []
         for it in range(1, max_iters + 1):
-            iter_tag = f" (Iter {it}/{max_iters})" if s_mode == "loop" else ""
+            iter_tag = f" (Iter {it}/{max_iters})" if is_loop else ""
             phase(f"Stage {s_idx}: {s_name} [{s_mode}]{iter_tag}")
 
             def _build_prompt(acfg: dict) -> str:
@@ -172,7 +175,7 @@ async def run_pipeline(wf_args: dict) -> dict:
                     fallback,
                 )
 
-            if s_mode == "parallel":
+            if is_parallel:
                 results = await parallel(agents_cfg, _make_call)
             else:
                 results = []
@@ -190,7 +193,7 @@ async def run_pipeline(wf_args: dict) -> dict:
             iter_statuses = []
             for acfg, res in zip(agents_cfg, results):
                 aid = str(acfg.get("id") or "agent")
-                suffix = f"_iter{it}" if s_mode == "loop" else ""
+                suffix = f"_iter{it}" if is_loop else ""
                 out_file = output_dir / f"{s_idx:02d}_{s_id}_{aid}{suffix}.md"
                 data = res["data"]
                 md = data.get("report_markdown", "").strip() or f"# {aid}\n"
@@ -198,7 +201,7 @@ async def run_pipeline(wf_args: dict) -> dict:
                     md += f"\n\n> Workflow Error: `{res.get('error')}`\n"
                 out_file.write_text(md + "\n", encoding="utf-8")
                 iter_statuses.append(str(data.get("status", "WARN")).upper())
-                if s_mode == "parallel":
+                if is_parallel:
                     upstream_context.append(
                         f"### [{s_name} / {acfg.get('role')}] ({data.get('status')} — {data.get('headline')})\n"
                         f"{md[:2200]}"
@@ -215,9 +218,12 @@ async def run_pipeline(wf_args: dict) -> dict:
                     "file": str(out_file),
                 })
 
-            if s_mode == "loop" and iter_statuses and iter_statuses[-1] in exit_on:
-                log(f"Loop stage '{s_name}' exited early at iter {it} with status={iter_statuses[-1]}")
-                break
+            if is_loop and iter_statuses:
+                # For parallel loop, exit if all branches hit exit_on; for serial loop, check final agent
+                should_exit = all(st in exit_on for st in iter_statuses) if is_parallel else (iter_statuses[-1] in exit_on)
+                if should_exit:
+                    log(f"Loop stage '{s_name}' exited early at iter {it} with statuses={iter_statuses}")
+                    break
 
         stage_records.append({
             "stage_id": s_id,

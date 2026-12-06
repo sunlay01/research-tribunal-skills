@@ -11,18 +11,34 @@ type AgentCfg = {
   visibility: "all_reviewers" | "scout_and_chair" | "chair_only";
   prompt_file: string;
   prompt: string;
+  scope?: "global" | "workspace";
   enabled: boolean;
 };
 
 type StageCfg = {
   id: string;
   name: string;
-  mode: "serial" | "parallel" | "loop";
+  mode: "serial" | "parallel" | "loop" | "parallel+loop";
+  is_parallel?: boolean;
+  is_loop?: boolean;
   max_iterations: number;
   exit_on: string[];
   enabled: boolean;
   agents: AgentCfg[];
 };
+
+function getStageFlags(st: StageCfg): { isParallel: boolean; isLoop: boolean } {
+  const isParallel = typeof st.is_parallel === "boolean" ? st.is_parallel : st.mode === "parallel" || st.mode === "parallel+loop";
+  const isLoop = typeof st.is_loop === "boolean" ? st.is_loop : st.mode === "loop" || st.mode === "parallel+loop";
+  return { isParallel, isLoop };
+}
+
+function syncStageMode(st: StageCfg, isParallel: boolean, isLoop: boolean) {
+  st.is_parallel = isParallel;
+  st.is_loop = isLoop;
+  st.mode = isParallel && isLoop ? "parallel+loop" : isParallel ? "parallel" : isLoop ? "loop" : "serial";
+  if (isLoop && (!st.max_iterations || st.max_iterations < 2)) st.max_iterations = 3;
+}
 
 type PipelineCfg = {
   id: string;
@@ -44,6 +60,7 @@ type WorkspaceCfg = {
   project_key: string;
   updated_at?: string;
   pipeline_file?: string;
+  custom_agents?: AgentCfg[];
   pipeline: PipelineCfg;
   _file?: string;
 };
@@ -148,13 +165,14 @@ function getRoleTheme(role: string, id: string): { color: string; icon: string }
 const app = new App({ name: "Loop Studio", version: "1.0.0" }, {});
 
 let state: StudioState | null = null;
-let viewMode: "home" | "workspace" | "global_lore" = "home";
+let viewMode: "home" | "workspace" | "global_lore" | "global_agents" = "home";
 let groupBy: "domain" | "conversation" | "flat" = "domain";
 let searchQuery = "";
 let showCreateForm = false;
 
 let activeWorkspaceId = "";
-let activeDetailTab: "pipelines" | "lorebooks" | "history" = "pipelines";
+let activeDetailTab: "pipelines" | "agents" | "lorebooks" | "history" = "pipelines";
+let agentLibScope: "workspace" | "global" = "workspace";
 let selection: Selection = { kind: "workspace" };
 
 let loreCategory: "global" | "domains" | "venues" = "domains";
@@ -166,6 +184,7 @@ const topbarLeft = document.getElementById("topbar-left")!;
 const detailTabs = document.getElementById("detail-tabs")!;
 const statusPill = document.getElementById("status-pill")!;
 const tabPipelinesBtn = document.getElementById("tab-pipelines")!;
+const tabAgentsBtn = document.getElementById("tab-agents")!;
 const tabLorebooksBtn = document.getElementById("tab-lorebooks")!;
 const tabHistoryBtn = document.getElementById("tab-history")!;
 const globalRefreshBtn = document.getElementById("btn-global-refresh")!;
@@ -275,6 +294,7 @@ function renderTopbar() {
     `;
     detailTabs.classList.remove("hidden");
     tabPipelinesBtn.classList.toggle("active", activeDetailTab === "pipelines");
+    tabAgentsBtn.classList.toggle("active", activeDetailTab === "agents");
     tabLorebooksBtn.classList.toggle("active", activeDetailTab === "lorebooks");
     tabHistoryBtn.classList.toggle("active", activeDetailTab === "history");
     document.getElementById("btn-back-home")?.addEventListener("click", () => {
@@ -286,6 +306,17 @@ function renderTopbar() {
       <button class="sm" id="btn-back-home">← 课题列表</button>
       <span class="brand-icon">📚</span>
       <span>全局世界书管理</span>
+    `;
+    detailTabs.classList.add("hidden");
+    document.getElementById("btn-back-home")?.addEventListener("click", () => {
+      viewMode = "home";
+      render();
+    });
+  } else if (viewMode === "global_agents") {
+    topbarLeft.innerHTML = `
+      <button class="sm" id="btn-back-home">← 课题列表</button>
+      <span class="brand-icon">🤖</span>
+      <span>全局默认智能体库</span>
     `;
     detailTabs.classList.add("hidden");
     document.getElementById("btn-back-home")?.addEventListener("click", () => {
@@ -309,6 +340,7 @@ function render() {
   }
   if (viewMode === "home") renderHomeView();
   else if (viewMode === "global_lore") renderLorebooksView(null);
+  else if (viewMode === "global_agents") renderAgentLibraryView(null);
   else {
     const ws = currentWorkspace();
     if (!ws) {
@@ -317,6 +349,7 @@ function render() {
       return;
     }
     if (activeDetailTab === "pipelines") renderFlowStudio(ws);
+    else if (activeDetailTab === "agents") renderAgentLibraryView(ws);
     else if (activeDetailTab === "lorebooks") renderLorebooksView(ws);
     else renderWorkspaceHistory(ws);
   }
@@ -445,6 +478,7 @@ function renderHomeView() {
       <button class="sm ${groupBy === "conversation" ? "primary" : ""}" data-group="conversation">按对话</button>
       <button class="sm ${groupBy === "flat" ? "primary" : ""}" data-group="flat">全部</button>
       <input type="text" id="home-search" value="${esc(searchQuery)}" placeholder="搜索课题 / 领域 / 对话..." style="min-width:170px; flex:1;" />
+      <button class="sm" id="btn-open-global-agents">🤖 全局智能体</button>
       <button class="sm" id="btn-open-global-lore">📚 全局世界书</button>
       <button class="primary sm" id="btn-toggle-create">+ 新建研究课题</button>
     </div>
@@ -473,6 +507,12 @@ function wireHomeEvents() {
       inp.focus();
       inp.setSelectionRange(inp.value.length, inp.value.length);
     }
+  });
+
+  document.getElementById("btn-open-global-agents")?.addEventListener("click", () => {
+    viewMode = "global_agents";
+    agentLibScope = "global";
+    render();
   });
 
   document.getElementById("btn-open-global-lore")?.addEventListener("click", () => {
@@ -597,12 +637,8 @@ function renderFlowStudio(ws: WorkspaceCfg) {
   const stageBoxesHtml = p.stages
     .map((st, sIdx) => {
       const isStageSel = selection.kind === "stage" && selection.sIdx === sIdx;
-      const modePill =
-        st.mode === "parallel"
-          ? `<span class="badge blue">⚡ 并行</span>`
-          : st.mode === "loop"
-          ? `<span class="badge purple">↻ 循环 ≤${st.max_iterations}轮</span>`
-          : `<span class="badge">→ 串行</span>`;
+      const { isParallel, isLoop } = getStageFlags(st);
+      const boxModeCls = isParallel && isLoop ? "mode-both" : isParallel ? "mode-parallel" : isLoop ? "mode-loop" : "mode-serial";
 
       const nodesHtml = st.agents
         .map((ag, aIdx) => {
@@ -627,6 +663,7 @@ function renderFlowStudio(ws: WorkspaceCfg) {
               <div class="node-body">
                 <div class="row" style="gap:4px;">
                   <span class="badge">${esc(VIS_LABELS[ag.visibility] || ag.visibility)}</span>
+                  ${ag.scope === "workspace" ? `<span class="badge purple">专用</span>` : ""}
                   ${ag.enabled ? "" : `<span class="badge danger">已停用</span>`}
                 </div>
                 <div class="node-preview">${esc(preview)}</div>
@@ -635,17 +672,23 @@ function renderFlowStudio(ws: WorkspaceCfg) {
         })
         .join("");
 
-      const nodesCls = st.mode === "parallel" ? "stage-nodes" : "stage-nodes horizontal";
+      const nodesCls = isParallel ? "stage-nodes" : "stage-nodes horizontal";
       return `
-        <div class="stage-box mode-${st.mode} ${isStageSel ? "selected" : ""} ${st.enabled ? "" : "disabled"}"
+        <div class="stage-box ${boxModeCls} ${isStageSel ? "selected" : ""} ${st.enabled ? "" : "disabled"}"
              id="stage-box-${sIdx}" data-stage-idx="${sIdx}">
           <div class="stage-head" data-select-stage="${sIdx}">
             <span class="stage-title">${esc(st.name)}</span>
-            ${modePill}
+            <div class="row" style="gap:4px;">
+              <button class="toggle-pill ${isParallel ? "on-parallel" : ""}" data-quick-parallel="${sIdx}" title="开关：本阶段内模块是否并行执行">⚡ 并行</button>
+              <button class="toggle-pill ${isLoop ? "on-loop" : ""}" data-quick-loop="${sIdx}" title="开关：本阶段是否循环迭代">↻ 循环${isLoop ? `×${st.max_iterations || 3}` : ""}</button>
+            </div>
           </div>
           <div class="${nodesCls}">
-            ${nodesHtml || `<div class="muted" style="padding:12px;">空阶段 · 点标题添加模块</div>`}
+            ${nodesHtml || `<div class="muted" style="padding:10px 6px;">空阶段</div>`}
           </div>
+          <button class="add-unit-btn" data-add-unit="${sIdx}">
+            ${isParallel ? "＋ 添加并行单元" : "＋ 添加模块"}
+          </button>
         </div>`;
     })
     .join("");
@@ -721,21 +764,21 @@ function drawFlowWires(ws: WorkspaceCfg) {
 
   const stages = ws.pipeline.stages;
 
-  // 1. Internal wires within serial/loop stages + loop feedback arc
+  // 1. Internal wires within non-parallel stages + loop feedback arc
   stages.forEach((st, sIdx) => {
-    if (!st.agents.length) return;
-    if (st.mode !== "parallel") {
+    const { isParallel, isLoop } = getStageFlags(st);
+    if (st.agents.length && !isParallel) {
       for (let a = 0; a < st.agents.length - 1; a++) {
         const n1 = document.getElementById(`node-${sIdx}-${a}`);
         const n2 = document.getElementById(`node-${sIdx}-${a + 1}`);
         if (n1 && n2) {
           const p1 = getPort(n1, "out");
           const p2 = getPort(n2, "in");
-          paths.push(bezier(p1.x, p1.y, p2.x, p2.y, st.mode === "loop" ? "#a78bfa" : "#38bdf8", st.mode === "loop" ? "arr-purple" : "arr-blue"));
+          paths.push(bezier(p1.x, p1.y, p2.x, p2.y, isLoop ? "#a78bfa" : "#38bdf8", isLoop ? "arr-purple" : "arr-blue"));
         }
       }
     }
-    if (st.mode === "loop") {
+    if (isLoop) {
       const box = document.getElementById(`stage-box-${sIdx}`);
       if (box) {
         const r = box.getBoundingClientRect();
@@ -748,7 +791,7 @@ function drawFlowWires(ws: WorkspaceCfg) {
             fill="none" stroke="#a78bfa" stroke-width="2.2" stroke-dasharray="5 4" marker-end="url(#arr-purple)" />`
         );
         paths.push(
-          `<text x="${(xLeft + xRight) / 2}" y="${yArc + 11}" text-anchor="middle" fill="#a78bfa" font-size="11" font-weight="600">↻ 未收敛则回环（最多 ${st.max_iterations} 轮）</text>`
+          `<text x="${(xLeft + xRight) / 2}" y="${yArc + 11}" text-anchor="middle" fill="#a78bfa" font-size="11" font-weight="600">↻ ${isParallel ? "并行" : "串行"}循环（最多 ${st.max_iterations || 3} 轮）</text>`
         );
       }
     }
@@ -758,14 +801,14 @@ function drawFlowWires(ws: WorkspaceCfg) {
   for (let s = 0; s < stages.length - 1; s++) {
     const cur = stages[s];
     const nxt = stages[s + 1];
-    const outNodes: HTMLElement[] =
-      cur.mode === "parallel"
-        ? cur.agents.map((_, i) => document.getElementById(`node-${s}-${i}`)).filter(Boolean) as HTMLElement[]
-        : ([document.getElementById(`node-${s}-${cur.agents.length - 1}`)].filter(Boolean) as HTMLElement[]);
-    const inNodes: HTMLElement[] =
-      nxt.mode === "parallel"
-        ? nxt.agents.map((_, i) => document.getElementById(`node-${s + 1}-${i}`)).filter(Boolean) as HTMLElement[]
-        : ([document.getElementById(`node-${s + 1}-0`)].filter(Boolean) as HTMLElement[]);
+    const curPar = getStageFlags(cur).isParallel;
+    const nxtPar = getStageFlags(nxt).isParallel;
+    const outNodes: HTMLElement[] = curPar
+      ? (cur.agents.map((_, i) => document.getElementById(`node-${s}-${i}`)).filter(Boolean) as HTMLElement[])
+      : ([document.getElementById(`node-${s}-${cur.agents.length - 1}`)].filter(Boolean) as HTMLElement[]);
+    const inNodes: HTMLElement[] = nxtPar
+      ? (nxt.agents.map((_, i) => document.getElementById(`node-${s + 1}-${i}`)).filter(Boolean) as HTMLElement[])
+      : ([document.getElementById(`node-${s + 1}-0`)].filter(Boolean) as HTMLElement[]);
 
     if (outNodes.length && inNodes.length) {
       for (const o of outNodes) {
@@ -835,13 +878,30 @@ function renderInspectorHtml(ws: WorkspaceCfg): string {
       <div class="field"><label>自定义提示词 / 附加指令</label>
         <textarea id="insp-ag-prompt" rows="6" placeholder="输入该模块的专属规则、评判标准或输出要求...">${esc(ag.prompt)}</textarea>
       </div>
+      <div class="row">
+        <button class="sm" id="insp-save-as-ws-agent" title="将当前模块保存为本课题/对话专用智能体模板">🎯 存为本课题专用智能体</button>
+      </div>
     `;
   }
 
   if (selection.kind === "stage") {
     const { sIdx } = selection;
     const st = p.stages[sIdx];
-    const paletteHtml = s.agent_presets
+    const { isParallel, isLoop } = getStageFlags(st);
+    const customAgents = ws.custom_agents || [];
+    const customPaletteHtml = customAgents.length
+      ? customAgents
+          .map((pr, idx) => {
+            const th = getRoleTheme(pr.role, pr.id);
+            return `<button class="palette-chip" data-add-custom="${idx}">
+              <span class="chip-dot" style="background:${th.color}"></span>
+              <span>${esc(pr.role)}</span>
+            </button>`;
+          })
+          .join("")
+      : `<div class="muted" style="grid-column:1/-1;font-size:11px;">暂无本课题专用智能体，点下方按钮新建。</div>`;
+
+    const globalPaletteHtml = s.agent_presets
       .map((pr, idx) => {
         const th = getRoleTheme(pr.role, pr.id);
         return `<button class="palette-chip" data-add-preset="${idx}">
@@ -865,15 +925,18 @@ function renderInspectorHtml(ws: WorkspaceCfg): string {
         <button class="sm" id="insp-st-next" ${sIdx === p.stages.length - 1 ? "disabled" : ""}>右移 →</button>
       </div>
       <div class="field"><label>阶段名称</label><input type="text" id="insp-st-name" value="${esc(st.name)}" /></div>
-      <div class="field"><label>执行模式</label>
-        <select id="insp-st-mode">
-          <option value="serial" ${st.mode === "serial" ? "selected" : ""}>→ 串行（模块依次接力）</option>
-          <option value="parallel" ${st.mode === "parallel" ? "selected" : ""}>⚡ 并行（模块同时盲跑）</option>
-          <option value="loop" ${st.mode === "loop" ? "selected" : ""}>↻ 循环（迭代直到收敛或达上限）</option>
-        </select>
+      <div class="field"><label>执行方式（并行与循环独立开关）</label>
+        <div class="row">
+          <button class="sm ${isParallel ? "primary" : ""}" id="insp-toggle-parallel" style="flex:1;justify-content:center;">
+            ⚡ 并行：${isParallel ? "已开启" : "已关闭（串行）"}
+          </button>
+          <button class="sm ${isLoop ? "primary" : ""}" id="insp-toggle-loop" style="flex:1;justify-content:center;">
+            ↻ 循环：${isLoop ? "已开启" : "已关闭（单轮）"}
+          </button>
+        </div>
       </div>
       ${
-        st.mode === "loop"
+        isLoop
           ? `<div class="row">
               <div class="field"><label>最大循环轮数</label><input type="number" min="1" max="10" id="insp-st-iters" value="${st.max_iterations || 3}" /></div>
               <div class="field"><label>跳出状态</label><input type="text" id="insp-st-exit" value="${esc((st.exit_on || []).join(", "))}" /></div>
@@ -881,8 +944,18 @@ function renderInspectorHtml(ws: WorkspaceCfg): string {
           : ""
       }
       <div class="field" style="margin-top:6px;">
-        <label>点击积木添加到本阶段</label>
-        <div class="palette-grid">${paletteHtml}</div>
+        <div class="row" style="justify-content:space-between;">
+          <label>🎯 本课题专用智能体（点击加入）</label>
+          <button class="sm ghost" id="insp-goto-new-custom">+ 新建专用</button>
+        </div>
+        <div class="palette-grid">${customPaletteHtml}</div>
+      </div>
+      <div class="field" style="margin-top:4px;">
+        <div class="row" style="justify-content:space-between;">
+          <label>🌐 全局默认智能体（点击加入）</label>
+          <button class="sm ghost" id="insp-goto-global-lib">编辑默认</button>
+        </div>
+        <div class="palette-grid">${globalPaletteHtml}</div>
       </div>
     `;
   }
@@ -923,9 +996,44 @@ function wireFlowStudioEvents(ws: WorkspaceCfg) {
 
   mainRoot.querySelectorAll("[data-select-stage]").forEach((el) => {
     el.addEventListener("click", (ev) => {
+      if ((ev.target as HTMLElement).closest("[data-quick-parallel],[data-quick-loop]")) return;
       ev.stopPropagation();
       selection = { kind: "stage", sIdx: Number(el.getAttribute("data-select-stage")) };
       renderFlowStudio(ws);
+    });
+  });
+
+  mainRoot.querySelectorAll("[data-quick-parallel]").forEach((el) => {
+    el.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const sIdx = Number(el.getAttribute("data-quick-parallel"));
+      const st = p.stages[sIdx];
+      const { isParallel, isLoop } = getStageFlags(st);
+      syncStageMode(st, !isParallel, isLoop);
+      selection = { kind: "stage", sIdx };
+      renderFlowStudio(ws);
+    });
+  });
+
+  mainRoot.querySelectorAll("[data-quick-loop]").forEach((el) => {
+    el.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const sIdx = Number(el.getAttribute("data-quick-loop"));
+      const st = p.stages[sIdx];
+      const { isParallel, isLoop } = getStageFlags(st);
+      syncStageMode(st, isParallel, !isLoop);
+      selection = { kind: "stage", sIdx };
+      renderFlowStudio(ws);
+    });
+  });
+
+  mainRoot.querySelectorAll("[data-add-unit]").forEach((el) => {
+    el.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const sIdx = Number(el.getAttribute("data-add-unit"));
+      selection = { kind: "stage", sIdx };
+      renderFlowStudio(ws);
+      setStatus("请在右侧点击智能体积木加入本阶段");
     });
   });
 
@@ -1012,9 +1120,14 @@ function wireFlowStudioEvents(ws: WorkspaceCfg) {
     const st = p.stages[sIdx];
     document.getElementById("insp-st-enabled")?.addEventListener("change", (e) => { st.enabled = (e.target as HTMLInputElement).checked; renderFlowStudio(ws); });
     document.getElementById("insp-st-name")?.addEventListener("input", (e) => { st.name = (e.target as HTMLInputElement).value; const t = document.querySelector(`#stage-box-${sIdx} .stage-title`); if (t) t.textContent = st.name; });
-    document.getElementById("insp-st-mode")?.addEventListener("change", (e) => {
-      st.mode = (e.target as HTMLSelectElement).value as any;
-      if (st.mode === "loop" && st.max_iterations < 2) st.max_iterations = 3;
+    document.getElementById("insp-toggle-parallel")?.addEventListener("click", () => {
+      const { isParallel, isLoop } = getStageFlags(st);
+      syncStageMode(st, !isParallel, isLoop);
+      renderFlowStudio(ws);
+    });
+    document.getElementById("insp-toggle-loop")?.addEventListener("click", () => {
+      const { isParallel, isLoop } = getStageFlags(st);
+      syncStageMode(st, isParallel, !isLoop);
       renderFlowStudio(ws);
     });
     document.getElementById("insp-st-iters")?.addEventListener("input", (e) => { st.max_iterations = Math.max(1, Number((e.target as HTMLInputElement).value) || 1); drawFlowWires(ws); });
@@ -1030,11 +1143,30 @@ function wireFlowStudioEvents(ws: WorkspaceCfg) {
       selection = { kind: "workspace" };
       renderFlowStudio(ws);
     });
+    document.getElementById("insp-goto-new-custom")?.addEventListener("click", () => {
+      activeDetailTab = "agents";
+      agentLibScope = "workspace";
+      render();
+    });
+    document.getElementById("insp-goto-global-lib")?.addEventListener("click", () => {
+      activeDetailTab = "agents";
+      agentLibScope = "global";
+      render();
+    });
+    mainRoot.querySelectorAll("[data-add-custom]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const preset = (ws.custom_agents || [])[Number(el.getAttribute("data-add-custom"))];
+        if (!preset) return;
+        st.agents.push({ ...deepClone(preset), id: `${preset.id}_${st.agents.length + 1}`, scope: "workspace", enabled: true });
+        selection = { kind: "agent", sIdx, aIdx: st.agents.length - 1 };
+        renderFlowStudio(ws);
+      });
+    });
     mainRoot.querySelectorAll("[data-add-preset]").forEach((el) => {
       el.addEventListener("click", () => {
         const preset = state!.agent_presets[Number(el.getAttribute("data-add-preset"))];
         if (!preset) return;
-        st.agents.push({ ...preset, id: `${preset.id}_${st.agents.length + 1}`, enabled: true });
+        st.agents.push({ ...deepClone(preset), id: `${preset.id}_${st.agents.length + 1}`, scope: "global", enabled: true });
         selection = { kind: "agent", sIdx, aIdx: st.agents.length - 1 };
         renderFlowStudio(ws);
       });
@@ -1061,7 +1193,152 @@ function wireFlowStudioEvents(ws: WorkspaceCfg) {
       selection = { kind: "stage", sIdx };
       renderFlowStudio(ws);
     });
+    document.getElementById("insp-save-as-ws-agent")?.addEventListener("click", async () => {
+      if (!ws.custom_agents) ws.custom_agents = [];
+      const copy = { ...deepClone(ag), id: slug(ag.role || ag.id), scope: "workspace" as const, enabled: true };
+      const idx = ws.custom_agents.findIndex((x) => x.id === copy.id);
+      if (idx >= 0) ws.custom_agents[idx] = copy;
+      else ws.custom_agents.push(copy);
+      setStatus("正在保存为本课题专用智能体...");
+      try {
+        await callTool("studio_save_workspace", { workspace: ws });
+        setStatus("已存入本课题专用智能体 ✓", "ok");
+      } catch (err: any) {
+        setStatus(err?.message || "保存失败", "err");
+      }
+    });
   }
+}
+
+/* ==================== LEVEL 2A-2: AGENT LIBRARY (GLOBAL + WORKSPACE) ==================== */
+
+function renderAgentLibraryView(ws: WorkspaceCfg | null) {
+  const s = state!;
+  const isGlobal = !ws || agentLibScope === "global";
+  if (ws && !ws.custom_agents) ws.custom_agents = [];
+  const list: AgentCfg[] = isGlobal ? s.agent_presets : ws!.custom_agents!;
+
+  const scopeTabs = ws
+    ? `
+      <button class="sm ${!isGlobal ? "primary" : ""}" id="lib-scope-ws">🎯 本课题专用（存于当前对话 · ${ws.custom_agents!.length}）</button>
+      <button class="sm ${isGlobal ? "primary" : ""}" id="lib-scope-global">🌐 全局默认智能体（存于全局 · ${s.agent_presets.length}）</button>
+    `
+    : `<span class="badge blue">🌐 全局默认智能体（存储在全局配置，所有课题共享）</span>`;
+
+  const cardsHtml = list.length
+    ? list
+        .map((ag, idx) => {
+          const th = getRoleTheme(ag.role, ag.id);
+          return `
+            <div class="card" style="border-left: 4px solid ${th.color};">
+              <div class="card-header">
+                <div class="row">
+                  <span style="font-size:15px;">${th.icon}</span>
+                  <input type="text" data-lib="role" data-i="${idx}" value="${esc(ag.role)}" style="font-weight:700; min-width:190px;" />
+                  <span class="badge ${isGlobal ? "blue" : "purple"}">${isGlobal ? "全局默认" : "本课题专用"}</span>
+                </div>
+                <button class="sm danger" data-lib-del="${idx}">删除</button>
+              </div>
+              <div class="row">
+                <div class="field"><label>智能体 ID</label><input type="text" data-lib="id" data-i="${idx}" value="${esc(ag.id)}" /></div>
+                <div class="field"><label>默认模型</label>
+                  <select data-lib="model" data-i="${idx}">
+                    ${["flash", "inherit", "pro", "flash_lite"]
+                      .map((m) => `<option value="${m}" ${ag.model === m ? "selected" : ""}>${MODEL_LABELS[m]} (${m})</option>`)
+                      .join("")}
+                  </select>
+                </div>
+                <div class="field"><label>世界书可见范围</label>
+                  <select data-lib="visibility" data-i="${idx}">
+                    ${["all_reviewers", "scout_and_chair", "chair_only"]
+                      .map((v) => `<option value="${v}" ${ag.visibility === v ? "selected" : ""}>${VIS_LABELS[v]}</option>`)
+                      .join("")}
+                  </select>
+                </div>
+              </div>
+              <div class="field"><label>完整提示词（Prompt）</label>
+                <textarea data-lib="prompt" data-i="${idx}" rows="5" placeholder="在此编写该智能体的完整角色设定、审查/推导规则与输出要求...">${esc(ag.prompt)}</textarea>
+              </div>
+            </div>`;
+        })
+        .join("")
+    : `<div class="empty-box"><div><strong>${isGlobal ? "暂无全局智能体" : "当前课题还没有专用智能体"}</strong></div><div class="muted">${isGlobal ? "点击上方新增全局智能体，或恢复内置默认。" : "为本领域/本对话创建专用子智能体（例如特定领域的证明核查官、实验脚本专家），提示词仅保存在当前课题下。"}</div></div>`;
+
+  mainRoot.innerHTML = `
+    <div class="toolbar">
+      ${scopeTabs}
+      <span class="spacer"></span>
+      <button class="sm" id="btn-lib-add">+ 新增${isGlobal ? "全局" : "专用"}智能体</button>
+      ${isGlobal ? `<button class="sm" id="btn-lib-reset">恢复内置默认</button>` : ""}
+      <button class="primary sm" id="btn-lib-save">💾 保存${isGlobal ? "全局智能体" : "本课题专用智能体"}</button>
+    </div>
+    <div class="scroll-page">${cardsHtml}</div>
+  `;
+
+  document.getElementById("lib-scope-ws")?.addEventListener("click", () => { agentLibScope = "workspace"; render(); });
+  document.getElementById("lib-scope-global")?.addEventListener("click", () => { agentLibScope = "global"; render(); });
+
+  document.getElementById("btn-lib-add")?.addEventListener("click", () => {
+    const n = list.length + 1;
+    list.push({
+      id: isGlobal ? `global_agent_${n}` : `domain_agent_${n}`,
+      role: isGlobal ? `自定义全局智能体 ${n}` : `${ws?.domain || "本领域"}专用智能体 ${n}`,
+      model: "flash",
+      visibility: "all_reviewers",
+      prompt_file: "",
+      prompt: "请在此编写该智能体的核心职责、工作流程与输出规范。",
+      scope: isGlobal ? "global" : "workspace",
+      enabled: true,
+    });
+    render();
+  });
+
+  document.getElementById("btn-lib-reset")?.addEventListener("click", async () => {
+    setStatus("恢复默认中...");
+    try {
+      await callTool("studio_reset_global_agents", {});
+      await refreshState();
+      setStatus("已恢复内置默认 ✓", "ok");
+    } catch (err: any) {
+      setStatus(err?.message || "恢复失败", "err");
+    }
+  });
+
+  document.getElementById("btn-lib-save")?.addEventListener("click", async () => {
+    setStatus("保存中...");
+    try {
+      if (isGlobal) {
+        await callTool("studio_save_global_agents", { agents: s.agent_presets });
+      } else if (ws) {
+        await callTool("studio_save_workspace", { workspace: ws });
+      }
+      await refreshState();
+      setStatus("已保存 ✓", "ok");
+    } catch (err: any) {
+      setStatus(err?.message || "保存失败", "err");
+    }
+  });
+
+  mainRoot.querySelectorAll("[data-lib-del]").forEach((el) => {
+    el.addEventListener("click", () => {
+      list.splice(Number(el.getAttribute("data-lib-del")), 1);
+      render();
+    });
+  });
+
+  mainRoot.querySelectorAll("[data-lib]").forEach((el) => {
+    const field = el.getAttribute("data-lib");
+    const ev = el.tagName === "SELECT" ? "change" : "input";
+    el.addEventListener(ev, () => {
+      const ag = list[Number(el.getAttribute("data-i"))];
+      const val = (el as HTMLInputElement).value;
+      if (field === "role") ag.role = val;
+      else if (field === "id") ag.id = slug(val);
+      else if (field === "model") ag.model = val;
+      else if (field === "visibility") ag.visibility = val as any;
+      else if (field === "prompt") ag.prompt = val;
+    });
+  });
 }
 
 /* ==================== LEVEL 2B: LOREBOOK VIEW ==================== */
@@ -1305,6 +1582,7 @@ function renderWorkspaceHistory(ws: WorkspaceCfg) {
 /* ==================== LIFECYCLE ==================== */
 
 tabPipelinesBtn.addEventListener("click", () => { activeDetailTab = "pipelines"; render(); });
+tabAgentsBtn.addEventListener("click", () => { activeDetailTab = "agents"; render(); });
 tabLorebooksBtn.addEventListener("click", () => { activeDetailTab = "lorebooks"; render(); });
 tabHistoryBtn.addEventListener("click", () => { activeDetailTab = "history"; render(); });
 globalRefreshBtn.addEventListener("click", () => refreshState());
